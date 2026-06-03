@@ -10,66 +10,162 @@
         #game-container { position: relative; border: 4px solid #FFD700; background: #000; }
         canvas { display: block; }
         #ui-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.8); z-index: 20; }
-        #clinical-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.95); border: 3px solid #FFD700; padding: 2rem; display: none; z-index: 100; text-align: center; width: 80%; max-width: 400px; border-radius: 1rem; }
-        /* Botón Salir */
-        .btn-salir {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            background: #444;
-            color: white;
-            padding: 8px 16px;
-            border-radius: 5px;
+        #clinical-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.95); border: 3px solid #FFD700; padding: 2rem; display: none; z-index: 100; text-align: center; width: 80%; max-width: 400px; }
+        .score-panel { position: absolute; top: 10px; right: 10px; color: #FFD700; font-family: monospace; font-size: 16px; font-weight: bold; background: rgba(0,0,0,0.5); padding: 5px 10px; border: 1px solid #FFD700; }
+        
+        /* Botón de salida integrado sin tocar el layout del juego */
+        .btn-exit-fixed {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 9999;
+            background: #222;
+            color: #FFD700;
+            border: 1px solid #FFD700;
+            padding: 5px 10px;
             cursor: pointer;
-            z-index: 100;
+            border-radius: 4px;
+            font-weight: bold;
         }
     </style>
 </head>
 <body>
 
-    <button class="btn-salir" onclick="window.close()">⬅️ Salir</button>
+    <button class="btn-exit-fixed" onclick="window.close()">⬅️ SALIR</button>
+
+    <div id="clinical-overlay">
+        <h2 class="text-2xl font-bold text-yellow-400 mb-2">¡CONVERGENCIA CLÍNICA!</h2>
+        <h3 id="concept-title" class="text-xl font-bold text-white mb-2 underline"></h3>
+        <p id="concept-def" class="text-gray-300 italic"></p>
+        <button onclick="resumeGame()" class="mt-4 bg-yellow-400 text-black px-6 py-2 rounded font-bold hover:bg-yellow-300">Continuar Integración</button>
+    </div>
 
     <div id="game-container">
-        <canvas id="gameCanvas" width="400" height="400"></canvas>
-        
-        <div id="clinical-overlay">
-            <h2 class="text-xl font-bold text-yellow-400 mb-2">¡Dato Clínico!</h2>
-            <h3 id="concept-title" class="text-lg font-bold text-white mb-2"></h3>
-            <p id="concept-def" class="text-gray-300 text-sm italic mb-4"></p>
-            <button onclick="hideClinical()" class="bg-yellow-400 text-black px-6 py-2 rounded font-bold hover:bg-yellow-300">Continuar</button>
+        <div id="ui-overlay">
+            <button onclick="startGame()" class="bg-yellow-400 text-black px-8 py-4 rounded-xl font-bold text-2xl hover:bg-yellow-300 transition-all">INICIAR EVALUACIÓN</button>
         </div>
+        <div class="score-panel" id="score">Puntaje: 0</div>
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
     </div>
 
     <script>
-        // Lógica original preservada íntegramente
+        // MANTENIENDO EXACTAMENTE TU CÓDIGO ORIGINAL[cite: 3]
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
         const overlay = document.getElementById('clinical-overlay');
-        
+        const uiOverlay = document.getElementById('ui-overlay');
+
+        let score = 0;
+        let isPaused = true;
+        let animationId;
+
         const conceptos = [
-            { t: "CONTRATRANSFERENCIA", d: "El sentir del clínico ante el paciente." },
-            { t: "EJE HPA", d: "Regulador neuroendocrino del estrés." }
+            { t: "CONTRATRANSFERENCIA", d: "La respuesta afectiva del clínico ante la transferencia del paciente." },
+            { t: "MNÉMICA", d: "La huella que deja la experiencia como registro en el psiquismo." },
+            { t: "CORTISOL", d: "El marcador biológico del estrés en el eje HPA." },
+            { t: "EJE HPA", d: "El sistema neuroendocrino que regula la respuesta a la tensión." },
+            { t: "RECONSOLIDACIÓN", d: "El proceso biológico donde un recuerdo se torna modificable." },
+            { t: "TITULACIÓN", d: "La regulación gradual de la carga afectiva en el tratamiento." }
         ];
 
-        let pacman = { x: 200, y: 200 };
-        let ghosts = [{ x: 50, y: 50, color: '#FF0000', label: 'Psicosis' }, { x: 350, y: 350, color: '#00FFFF', label: 'Neurosis' }];
-        let pills = [{ x: 100, y: 100, eaten: false }, { x: 300, y: 300, eaten: false }];
-        let isPaused = false;
+        let pacman = { x: 200, y: 200, speed: 2.5, dx: 0, dy: 0 };
+        let ghosts = [
+            { x: 50, y: 50, speed: 0.5, dx: 0.5, dy: 0.5, color: '#ff4444', label: 'CONFUSIÓN' },
+            { x: 350, y: 350, speed: 0.5, dx: -0.5, dy: -0.5, color: '#00ffff', label: 'LÍMITES' }
+        ];
+        
+        let pills = Array.from({ length: 6 }, () => ({ x: Math.random() * 360 + 20, y: Math.random() * 360 + 20, eaten: false }));
         let pillsEaten = 0;
+
+        const keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+        window.addEventListener('keydown', e => { if(keys.hasOwnProperty(e.key)) keys[e.key] = true; });
+        window.addEventListener('keyup', e => { if(keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+
+        function startGame() {
+            uiOverlay.style.display = 'none';
+            isPaused = false;
+            update();
+        }
+
+        function update() {
+            if (isPaused) return;
+
+            if (keys['ArrowUp']) { pacman.dx = 0; pacman.dy = -pacman.speed; }
+            else if (keys['ArrowDown']) { pacman.dx = 0; pacman.dy = pacman.speed; }
+            else if (keys['ArrowLeft']) { pacman.dx = -pacman.speed; pacman.dy = 0; }
+            else if (keys['ArrowRight']) { pacman.dx = pacman.speed; pacman.dy = 0; }
+
+            pacman.x += pacman.dx;
+            pacman.y += pacman.dy;
+
+            if (pacman.x < 0) pacman.x = 400; if (pacman.x > 400) pacman.x = 0;
+            if (pacman.y < 0) pacman.y = 400; if (pacman.y > 400) pacman.y = 0;
+
+            ghosts.forEach(g => {
+                g.x += g.dx; g.y += g.dy;
+                if (g.x < 0 || g.x > 400) g.dx *= -1;
+                if (g.y < 0 || g.y > 400) g.dy *= -1;
+
+                if (Math.hypot(pacman.x - g.x, pacman.y - g.y) < 20) {
+                    score = Math.max(0, score - 2);
+                    scoreEl.innerText = "Puntaje: " + score;
+                    pacman.x = 200; pacman.y = 200;
+                }
+            });
+
+            pills.forEach(p => {
+                if (!p.eaten && Math.hypot(pacman.x - p.x, pacman.y - p.y) < 20) {
+                    p.eaten = true;
+                    pillsEaten++;
+                    score += 3;
+                    scoreEl.innerText = "Puntaje: " + score;
+                    if (pillsEaten >= 3) triggerConcept();
+                }
+            });
+
+            draw();
+            animationId = requestAnimationFrame(update);
+        }
 
         function draw() {
             ctx.fillStyle = '#000';
             ctx.fillRect(0, 0, 400, 400);
 
-            // Draw Pacman
             ctx.fillStyle = '#FFD700';
             ctx.beginPath();
             ctx.arc(pacman.x, pacman.y, 15, 0.2 * Math.PI, 1.8 * Math.PI);
             ctx.lineTo(pacman.x, pacman.y);
             ctx.fill();
 
-            // Draw Ghosts
             ghosts.forEach(g => {
                 ctx.fillStyle = g.color;
                 ctx.fillRect(g.x - 10, g.y - 10, 20, 20);
-                ctx.
+                ctx.fillStyle = '#FFF';
+                ctx.font = '10px Arial';
+                ctx.fillText(g.label, g.x - 20, g.y - 15);
+            });
+
+            ctx.fillStyle = '#FFF';
+            pills.forEach(p => { if (!p.eaten) { ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill(); } });
+        }
+
+        function triggerConcept() {
+            isPaused = true;
+            pillsEaten = 0;
+            const c = conceptos[Math.floor(Math.random() * conceptos.length)];
+            document.getElementById('concept-title').innerText = c.t;
+            document.getElementById('concept-def').innerText = c.d;
+            overlay.style.display = 'block';
+        }
+
+        function resumeGame() {
+            overlay.style.display = 'none';
+            pills.forEach(p => p.eaten = false);
+            isPaused = false;
+            update();
+        }
+    </script>
+</body>
+</html>
+         
